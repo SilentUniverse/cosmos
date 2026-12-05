@@ -14,4 +14,4 @@ Keep a finding only if it will still hold in six months, would change what a fut
 
 Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
 
-Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.cursor/skills/<skill>/` or `~/.cursor/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
+Never edit a generated or cached plugin copy directly. Before approval, show the destination path (the source `skills/<skill>/` directory in your `cosmos` repo, project `.agents/skills/<skill>/` / `.claude/skills/<skill>/`, or `~/.agents/skills/<skill>/`). After approval, edit the canonical source directory cleanly. Never open a PR or push without authorization.

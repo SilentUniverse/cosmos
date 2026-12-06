@@ -18,6 +18,7 @@
 | `docs/guide/images/` | 6 张 JPEG (~2.32 MB) | 指南插图纯二进制体积，非 agent 必需 |
 | `assets/logo.png` | 1 文件 (~361 KB) | Cursor 插件市场展示图 |
 | `skills/in-your-own-words/` | 1 文件 (225 B) | 单句“先用自己的话复述”规则直接并入极简全局规则 [`rules/AGENTS.md`](../rules/AGENTS.md)，消除独立 skill 启动开销 |
+| `skills/principle-*/` | 24 目录 (24 文件) | 经实验 1 盲评消融（[`docs/ablation-eval-1.md`](./ablation-eval-1.md)）证实独立 leaf 与强制读全文带来 `+0.00` 中位数增益且 20/24 从未打开，按预注册规则裁减；保留 `cosmos-mode` 内联原则索引（57 → 33 skills） |
 
 注：`skills/statechart/scripts/test/`（~4.1 MB Lean/TLA+ 回归语料）保留在仓库中供 `/statechart` 自测使用，但因安装脚本采用 symlink（Unix）与 junction（Windows），不占额外拷贝体积，也不会注入会话上下文。
 
@@ -55,8 +56,8 @@
    - `cursor-team-kit`（`/deslop`、`control-ui`、`control-cli`）替换为 `unslop` + `no-comments` 及项目原生 `verify-*` skill / 测试驱动；Cursor `environment: "cloud"` 替换为各宿主隔离 git worktree（或 AGY `Workspace: "share"`/`"branch"`）；Cursor `/loop` 替换为 watcher / `schedule` / 轮询机制。
    - `.cursor/skills/` 与 `~/.cursor/projects/*/` 替换为 `.agents/skills/` 及 `docs/harnesses.md` §4 定义的各工具当前工作区会话路径。
    - 删除 `agents/cosmos-agent.md` 原 `model:` frontmatter 硬编码字段，避免跨工具报错。
-5. **保留忠实于原生 `pstack` 的部分**：
-   - 保留全部 24 个 `principle-*` 独立 skill 及 "引用原则前先完整阅读对应 leaf `SKILL.md`" 规则。
+5. **已通过实验 1 收敛的部分**：
+   - 实验 A 已完成裁减：删除 24 个 `principle-*` 独立目录并取消 "引用原则前先完整阅读对应 leaf `SKILL.md`" 强制条款，保留 `cosmos-mode/SKILL.md` 内联原则索引（57 → 33 skills）。
    - 暂未直接强制并入 `CosmosSkills` 的 `/spec` 拦截门禁、`/pr` 约定与 `ub-mode` 的 `CRAP < 10` / `mutator` 门禁。
 
 ---
@@ -77,9 +78,8 @@
 
 以下项目均按 `no-prose` / `eval` 盲测消融思路记为待实测实验，**在未跑出真实对比数据前暂不直接改动原生逻辑**：
 
-1. **实验 A：24 个 `principle-*` 目录合并与"先读全文"条款消融**
-   - 假设：大多数前沿模型已内化常见工程原则，要求 `cosmos-mode` 每次先读取多个 1 KB 的 leaf `SKILL.md` 只增加工具调用轮次与上下文税，不提高代码正确率。
-   - 对照：原生 `cosmos`（强制读 leaf） vs 合并索引/仅保留高收益原则 vs 无 leaf 原则。
+1. **实验 A（已完成并执行裁减）：24 个 `principle-*` 目录合并与"先读全文"条款消融**
+   - 结论（见 [`docs/ablation-eval-1.md`](./ablation-eval-1.md)）：Arm A (`full-leaf`) vs Arm B (`inline-only`) 均 6/6 `SUCCESS`，中位数 **89.5 vs 89.5（+0.00 < +2.0）**，且 20/24 个原则文件一次未打开。已裁减 24 个 `principle-*` 独立目录（57 → 33 skills），保留内联索引。
 2. **实验 B：`~/.cosmos/models.json` 抽象能力槽位 vs `pstack` 原生角色名**
    - 借鉴 `CosmosSkills` 的 `heavy / standard / light / visual` 四槽位抽象，解决 Codex / Claude Code / ZCode / Cindy / DSH / AGY 六工具混用时硬编码 `claude-opus-5-5-xhigh-fast` 与默认 `large (xhigh)` 预算偏高的问题；实测对比 `medium (high)` 与四槽位路由在质量与成本上的差异。
 3. **实验 C：`CosmosSkills` 强门禁与习惯融合**

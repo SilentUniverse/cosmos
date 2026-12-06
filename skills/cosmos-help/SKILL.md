@@ -91,7 +91,7 @@ The default answer is `/cosmos-mode`, which runs most of the others when its ste
 | Audit agent-facing prose, replace enforceable rules with code and checks, and prune the rest by blinded ablation | [`/no-prose`](../no-prose/SKILL.md) |
 | Find their way around cosmos | `/cosmos-help` |
 
-If a skill directory next to this one is missing from the table, read its frontmatter and route by its description. The `principle-*` directories are covered under principles below.
+If a skill directory next to this one is missing from the table, read its frontmatter and route by its description. Engineering principles live inline in [`cosmos-mode`](../cosmos-mode/SKILL.md) under Principles.
 
 Close calls:
 
@@ -117,7 +117,7 @@ The Playbooks section of [`cosmos-mode`](../cosmos-mode/SKILL.md) lists every pl
 
 For work that spans phases or stacked PRs, asking `/cosmos-mode` for a plan runs the [Multi-phase plan playbook](../cosmos-mode/playbooks/multi-phase-plan.md), which writes the plan and doesn't implement it. For a design question, the Prototype playbook or `/architect` settles it in code first.
 
-Principles are one-rule skills that `/cosmos-mode` reads and cites in its replies. The user rarely invokes one. They steer with the names instead, as in "apply prove it works. show me the real output." Typing `/principle-<name>` still loads one on demand. [Guide page 8](../../docs/guide/08-principles.md) lists them.
+Principles are concise inline rules inside [`cosmos-mode`](../cosmos-mode/SKILL.md) that the agent applies and cites in its replies (their 24 standalone leaf directories were pruned after [ablation-eval-1](../../docs/ablation-eval-1.md) showed `+0.00` gain). Steer with their names directly, as in "apply Prove It Works; show me the real output." [Guide page 8](../../docs/guide/08-principles.md) lists all 24.
 
 ## Fix a run that went wrong
 

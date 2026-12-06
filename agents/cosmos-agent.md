@@ -13,6 +13,6 @@ Use the absolute path your parent gave you. With no path, search canonical skill
 3. `~/.claude/skills/cosmos-mode/SKILL.md`
 4. `~/.gemini/config/plugins/cosmos/skills/cosmos-mode/SKILL.md`
 
-If no such file exists, stop and tell your parent. Navigate to a leaf `principle-*` skill whenever you apply that principle. Map any role model or harness tool through `../../docs/harnesses.md`.
+If no such file exists, stop and tell your parent. Apply relevant principles directly from the inline Principles index in `cosmos-mode/SKILL.md`. Map any role model or harness tool through `../../docs/harnesses.md`.
 
 <!-- cosmos:managed-agent -->

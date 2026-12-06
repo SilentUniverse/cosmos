@@ -42,14 +42,15 @@ class InstallShTest(unittest.TestCase):
             (home / ".codex" / "skills" / "cosmos-mode").symlink_to(ROOT / "skills" / "cosmos-mode")
 
             res = self._run_install(home)
-            self.assertIn("Installed 57 skills and 2 agents", res.stdout)
+            self.assertEqual(len(list((ROOT / "skills").glob("*/SKILL.md"))), 33)
+            self.assertIn("Installed 33 skills and 2 agents", res.stdout)
 
             shared = list((home / ".agents" / "skills").iterdir())
             claude = list((home / ".claude" / "skills").iterdir())
             agy = list((home / ".gemini" / "config" / "plugins" / "cosmos" / "skills").iterdir())
-            self.assertEqual(len(shared), 57)
-            self.assertEqual(len(claude), 57)
-            self.assertEqual(len(agy), 57)
+            self.assertEqual(len(shared), 33)
+            self.assertEqual(len(claude), 33)
+            self.assertEqual(len(agy), 33)
 
             # Verify agents installed into Claude Code, ZCode, and AGY plugin while preserving foreign agent
             self.assertEqual(len(list((home / ".claude" / "agents").iterdir())), 2)
@@ -94,7 +95,7 @@ class InstallShTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             self._run_install(home, "--skip-claude-skills", "--skills-only")
-            self.assertEqual(len(list((home / ".agents" / "skills").iterdir())), 57)
+            self.assertEqual(len(list((home / ".agents" / "skills").iterdir())), 33)
             self.assertFalse((home / ".claude" / "skills").exists())
             self.assertFalse((home / ".claude" / "CLAUDE.md").exists())
             self.assertTrue((home / ".gemini" / "config" / "plugins" / "cosmos" / "plugin.json").exists())

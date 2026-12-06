@@ -82,7 +82,7 @@ python3 ~/.cosmos/cosmos-models.py status --harness cindy
 ### 3. 日常只需记住 4 个核心入口
 
 1. [`/cosmos-mode`](./skills/cosmos-mode/SKILL.md)：日常研发总入口，说出目标和验收条件即可自动路由对应 Playbook。
-2. [`/pr`](./skills/pr/SKILL.md)：收尾清理 diff、生成中文标题与结构化中文 PR 说明并提交 PR。
+2. [`/pr`](./skills/pr/SKILL.md)：收尾清理 diff、提中文 PR（开完即停）；加参数 `/pr merge` 或 `/pr merge #<编号>` 可在做完安全门禁校验后直接合入并同步主干。
 3. [`/setup-cosmos`](./skills/setup-cosmos/SKILL.md)：切换或调整多模型池、默认 effort。
 4. [`/cosmos-help`](./skills/cosmos-help/SKILL.md)：随时查哪个场景该用哪个 Skill。
 
@@ -149,11 +149,13 @@ python3 ~/.cosmos/cosmos-models.py status --harness cindy
 
 ### 场景 5：提中文 PR、盯 CI 与合入
 
-1. **本地开发/自测完，手动发起提 PR**（[`playbooks/pr.md`](./skills/cosmos-mode/playbooks/pr.md) / [`/pr`](./skills/pr/SKILL.md)）：
+1. **本地开发/自测完，手动提 PR 或直接合入**（[`playbooks/pr.md`](./skills/cosmos-mode/playbooks/pr.md) / [`/pr`](./skills/pr/SKILL.md)）：
    ```text
-   /pr
+   /pr                 # 只开正式中文 PR，开完即停，不会擅自合入
+   /pr merge           # 当前分支无未决阻断且检查通过后，开 PR/复用 PR 并直接 squash 合入 + 删分支 + 同步主干
+   /pr merge #123      # 对指定 PR 做完冲突/审批/CI 门禁校验后直接 squash 合入并回读验真
    ```
-   会自动：整理提交历史 → 跑 `/unslop` 和 `/no-comments` 清废话与冗余注释 → 推送功能分支 → 用中文 `type(scope): 简述` 与结构化中文正文（变更背景 / 改动内容 / 影响范围 / 方案权衡 / 爆炸半径 / 验证证据）打开 PR，**开完即停，不自动合入**。
+   提交 PR 前会自动整理 commit → 跑 `/unslop` 和 `/no-comments` 清废话与冗余注释 → 推送功能分支 → 用中文 `type(scope): 简述` 与结构化中文正文打开正式 PR；只有你明确写出 `merge` / `合入` 时才触发直接合入与回读验真（绝不 `--admin` 绕过门禁）。
 2. **PR 提交后盯评论与 CI**（[`babysit.md`](./skills/cosmos-mode/playbooks/babysit.md)）：
    ```text
    /cosmos-mode babysit check 这个 PR
@@ -169,7 +171,7 @@ python3 ~/.cosmos/cosmos-models.py status --harness cindy
 | --- | --- | --- |
 | 日常写功能 / 修 Bug / 重构 / 排查 | **`/cosmos-mode`** | 总调度器，自动匹配 23 个 Playbook 并内联应用 24 条工程原则 |
 | 按 `PRD.md` 长程串行交付 | **`/cosmos-mode prd-drive`** | `TASKS.md` 状态机 + 常驻 `advisor`/`reviewer` + 功能分支收口 |
-| 清理 diff 并提中文 PR | **`/pr`** | 中文标题与 6 段式中文正文，开完 PR 即停 |
+| 清理 diff 并提中文 PR / 校验后直合 | **`/pr`** · **`/pr merge`** | 默认开中文 PR 即停；加 `merge` 校验通过后直接 squash 合入 |
 | 刚接手仓库 / 忘记刚改了啥 | `/ketchup` · `/how` · `/recall` | 快速补课、查逻辑、检索近期会话上下文 |
 | 需求描述太虚，先对齐清楚 | `/sharpen` · `/reframe` · `/why` | 细化验收标准、重构假需求、追查历史设计原因 |
 | 改关键代码前怕改炸别处 | `/blast-radius` · `/tdd` | 查影响面并跑出安全性证据；红-绿-重构测试驱动 |

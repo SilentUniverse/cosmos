@@ -73,7 +73,7 @@ The default answer is `/cosmos-mode`, which runs most of the others when its ste
 | Fix a bug test-first when a cheap local test exists | [`/tdd`](../tdd/SKILL.md) |
 | Apply TypeScript rules to `.ts` or `.tsx` work | [`/typescript-best-practices`](../typescript-best-practices/SKILL.md) |
 | Strip comments before review, using a reviewer that didn't write them | [`/no-comments`](../no-comments/SKILL.md) |
-| Clean the branch diff and open a Chinese PR | [`/pr`](../pr/SKILL.md) |
+| Clean the branch diff and open a Chinese PR (or safely merge via `/pr merge`) | [`/pr`](../pr/SKILL.md) |
 | Clean AI tells out of prose | [`/unslop`](../unslop/SKILL.md) |
 | Write docs, an RFC, a README, a PR description, or a commit message to a standard | [`/technical-writing`](../technical-writing/SKILL.md) |
 | Hear the last reply again in plain words | [`/bro`](../bro/SKILL.md) |
@@ -108,7 +108,7 @@ Close calls:
 Playbooks are step lists inside `/cosmos-mode`, not skills, so they have no slash command. Inside `/cosmos-mode`, describing the task picks one, and these phrases name one directly:
 
 - "babysit this pr" or "check on pr 123" runs Babysit. It drives the PR to merge-ready and stops there. It doesn't merge unless the user asks to merge, land, or ship.
-- "open a pr" or `/pr` runs [`playbooks/pr.md`](../cosmos-mode/playbooks/pr.md) (cleans diff and opens a Chinese PR, then stops).
+- "open a pr" or `/pr` runs [`playbooks/pr.md`](../cosmos-mode/playbooks/pr.md) steps 1–4 (cleans diff, opens a Chinese PR, then stops). Add `merge` (`/pr merge`, `/pr merge #123`, or `/pr 并合入`) to run step 5 safety gates, squash-merge, verify `MERGED`, and sync the base branch.
 - "implement PRD.md" or "prd-drive" runs PRD drive (serial commits on a feature branch via `TASKS.md` + persistent read-only `advisor` and `reviewer`).
 - "land the stack" runs Shipping.
 - "take over this branch" runs Session pickup.

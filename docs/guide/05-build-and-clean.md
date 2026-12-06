@@ -56,7 +56,7 @@ In context, that's enough. [`/tdd`](../../skills/tdd/SKILL.md) writes the smalle
 
 ## Clean before you commit
 
-The [Opening a PR playbook](../../skills/cosmos-mode/playbooks/opening-a-pr.md) runs **unslop** and **no-comments** on the diff before each commit, removing narrating comments, unsupported guards, dead compatibility paths, and unrelated edits, and applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies.
+The [PR playbook](../../skills/cosmos-mode/playbooks/pr.md) runs **unslop** and **no-comments** on the diff before each commit, removing narrating comments, unsupported guards, dead compatibility paths, and unrelated edits, and applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies.
 
 For prose, `/unslop` takes a target and any extra rules you have:
 

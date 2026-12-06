@@ -49,4 +49,4 @@ Dispatch per active harness (`../../../docs/harnesses.md`):
 
 ## Delivery
 
-After all items complete, run full-branch tests/checks, run `advisor` checkpoint `(d)`, output a item-by-item checklist against `PRD.md` / acceptance criteria + `advisor` final verdict + standalone list of all `[!]` items, and stop cleanly on the feature branch so the user can inspect and submit the PR manually (or explicitly run **Opening a PR**).
+After all items complete, run full-branch tests/checks, run `advisor` checkpoint `(d)`, output a item-by-item checklist against `PRD.md` / acceptance criteria + `advisor` final verdict + standalone list of all `[!]` items, and stop cleanly on the feature branch so the user can inspect and submit the PR manually (or explicitly run `/pr` / `playbooks/pr.md`).

@@ -5,7 +5,7 @@
 **核心特点：**
 - **装一次，六端通用不重复加载**：技能统一软链到共享根目录，不向 `~/.zcode/skills/` 和 `~/.codex/skills/` 写入重复目录。
 - **不硬编码模型名**：所有模型与推理强度都在 `~/.cosmos/models.toml` 声明，由 [`scripts/cosmos-models.py`](./scripts/cosmos-models.py) 结合本机 **Magpie** 与 **Cindy** 动态解析；全局默认取各模型最高合法 effort，支持按角色覆盖。
-- **轻上下文、只留验证有效的规范**：常驻策略仅 `1.3 KB`；经盲评消融实验（[`docs/ablation-eval-1.md`](./docs/ablation-eval-1.md)）裁剪 24 个零收益独立原则文件，保留 **34 个高频 Skill + 2 个代理 + 23 个 Playbook**。
+- **轻上下文、只留验证有效的规范**：常驻策略仅 `1.3 KB`；经盲评消融实验（[`docs/ablation-eval-1.md`](./docs/ablation-eval-1.md)）裁剪 24 个零收益独立原则文件，保留 **35 个高频 Skill + 2 个代理 + 23 个 Playbook**。
 
 ---
 
@@ -92,7 +92,7 @@ python3 ~/.cosmos/cosmos-models.py status --harness cindy
 
 | 概念 | 放在哪里 | 怎么触发 | 一句话理解 |
 | --- | --- | --- | --- |
-| **Skill（34 个）** | `skills/<name>/SKILL.md` | 输入斜杠命令直接调用（例如 `/pr`、`/tdd`、`/architect`） | **独立的专业工具/工序**。需要哪道工序就显式点名；为了省上下文，大多数重型 Skill 平时只保留一句简介，调用时才读全文 |
+| **Skill（35 个）** | `skills/<name>/SKILL.md` | 输入斜杠命令直接调用（例如 `/prd`、`/pr`、`/tdd`、`/architect`） | **独立的专业工具/工序**。需要哪道工序就显式点名；为了省上下文，大多数重型 Skill 平时只保留一句简介，调用时才读全文 |
 | **Playbook（23 个）** | `skills/cosmos-mode/playbooks/*.md` | **没有独立 `/命令`**，统一通过 **`/cosmos-mode <任务>`** 自动匹配进入 | **挂在 `/cosmos-mode` 下的分场景作战剧本**。平时完全不占任何上下文；你只需描述要修 Bug、重构还是照 `PRD.md` 开发，它会自动打开对应的那一份按步推进 |
 
 ---
@@ -104,7 +104,7 @@ flowchart TD
     Entry["开始工程任务"] --> Fork{"新项目从 0 到 1 还是已有大量代码?"}
 
     Fork -->|"新项目 0 到 1"| N1["1. 需求破题与对齐: /reframe · /sharpen"]
-    N1 --> N2["2. 生成与交叉验证 PRD.md + TechStack.md (配 /setup-cosmos)"]
+    N1 --> N2["2. 运行 /prd: 拷问对齐 -> 起草 PRD.md + TechStack.md -> 异厂商交叉审定稿"]
     N2 --> N3["3. 架构边界与状态机: /architect · /statechart (重要选型可选 /arena)"]
     N3 --> N4["4. 落地实现: /cosmos-mode prd-drive (单主串行 + TASKS.md + advisor/reviewer) 或 prototype"]
     N4 --> N5["5. 沉淀项目自动验真: /create-verification-skill (+ 可选 /create-formal-verification-skill)"]
@@ -142,9 +142,9 @@ flowchart TD
 
 ### 路线 A：接手一个新项目（从 0 到 1）
 
-1. **先把问题对齐，再出文档**：
-   - 想法还模糊时，先跑 `/reframe` 帮你想透产品与邻域术语，再用 `/sharpen` 把要求细化到可验真；
-   - 按约定准备根目录的 **`PRD.md` + `TechStack.md`**（建议工作流：主强模型起草初稿 → 发给异厂商模型做交叉审查找遗漏与逻辑矛盾 → 修订定稿落盘后才开始写代码）。
+1. **先用 [`/prd`](./skills/prd/SKILL.md) 把需求拷问清楚并交叉审定双文档**（仅新项目 0→1 或超大独立功能使用；**已有老项目日常开发直接跳过此步**）：
+   - 想法还模糊时可先跑 `/reframe` 找业界模型，再直接输入 `/prd <你的项目想法>`；
+   - 它会自动完成：意图复述与 1–2 轮关键分叉拷问 → 起草根目录 `PRD.md` + `TechStack.md` → 自动发给 `advisor` 异厂商强模型交叉审查找遗漏/逻辑矛盾 → 修订定稿后**停下等你拍板**。
 2. **核心接口或复杂状态提前定边界**：
    - 跨模块调用先过 `/architect` 画清数据结构和接口；涉及离线同步/支付状态/重试并发时补 `/statechart` 跑形式化检查；核心技术选型拿不准才按需开 `/arena`。
 3. **照 `PRD.md` 稳扎稳打写完（推荐 `prd-drive`）**：
@@ -174,7 +174,7 @@ flowchart TD
 
 ---
 
-## 五、全部 34 个 Skill 完整手册（按工程阶段分类）
+## 五、全部 35 个 Skill 完整手册（按工程阶段分类）
 
 ### 1. 核心总控、配置与 PR 交付（4 个）
 
@@ -195,9 +195,11 @@ flowchart TD
 | [`/ketchup`](./skills/ketchup/SKILL.md) | 总结当前对话从你上一条消息以来到底改了什么、卡在哪、等你拍板什么 | 跑了很长一段任务回头一眼看懂现状，或准备做下一步决策前 | 低 |
 | [`/recall`](./skills/recall/SKILL.md) | 只在当前项目工作区历史会话与记录里高速检索先前的背景、报错与已做决策 | 隔几天重开一个任务、跨工具换端续跑、或怀疑以前讨论过相同问题时 | 中 |
 
-### 3. 需求澄清与架构设计（5 个）
+### 3. 需求澄清与架构设计（6 个）
 
 | Skill | 具体干嘛 | 什么时候用 | 成本 |
+| --- | --- | --- | --- |
+| [`/prd`](./skills/prd/SKILL.md) | 先对需求做 1–2 轮追问拷问，再起草根目录 `PRD.md` + `TechStack.md`，自动交由 `advisor` 异厂商强模型交叉审查找矛盾并修订，最后**停下等你确认** | **仅从 0 到 1 新项目或非常大的独立新功能**使用（已有老项目日常改代码直接用 `/cosmos-mode`，不要开 `/prd`） | 中 |
 | --- | --- | --- | --- |
 | [`/reframe`](./skills/reframe/SKILL.md) | 当你描述不清想要什么时，借用跨领域专业术语帮你重新定义问题（附真实开源项目参考）并重写需求描述 | 新项目初期想法偏模糊、怀疑陷入 X-Y 伪问题、或不知道业界成熟叫法时 | 低 |
 | [`/sharpen`](./skills/sharpen/SKILL.md) | 从顶尖专业工程师视角把你的原始想法挖掘、补全验收边界并改写成可直接喂给 `/cosmos-mode` 的高质量指令（**只改写不写代码**） | 给 Agent 下需求前觉得描述太虚、怕做偏或漏掉边界条件时 | 低 |

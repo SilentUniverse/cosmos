@@ -58,6 +58,7 @@ The default answer is `/cosmos-mode`, which runs most of the others when its ste
 | The user wants to | Skill |
 |---|---|
 | Do any non-trivial task with rigor | [`/cosmos-mode`](../cosmos-mode/SKILL.md) |
+| Grill a 0-to-1 project or very large standalone feature, draft `PRD.md` + `TechStack.md`, cross-verify with an advisor model, and stop before coding | [`/prd`](../prd/SKILL.md) |
 | Get a prompt rewritten deeper, not bigger, before sending it: what a top professional would add, their raw material and methods, and an outside check. It returns the prompt and doesn't do the task | [`/sharpen`](../sharpen/SKILL.md) |
 | Learn the expert words for what they're building, including words borrowed from neighboring fields, with every cited source checked, and get their description rewritten with them | [`/reframe`](../reframe/SKILL.md) |
 | Know how code works now, or where new code should live | [`/how`](../how/SKILL.md) |

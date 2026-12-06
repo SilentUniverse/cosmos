@@ -2,12 +2,12 @@
 
 **Single lead implementer, serial commits per task on a feature branch, persistent read-only `advisor` + `reviewer`, hand off clean verified branch for manual PR submission.**
 
-Use this playbook when implementing a structured `PRD.md` (new project or full feature spec) instead of ad-hoc parallel coding.
+Use this playbook when implementing a structured `PRD.md` (plus `TechStack.md`, if present at root) for a new 0-to-1 project or very large standalone feature. If starting 0-to-1 without finalized documents yet, run `/prd` (`../../skills/prd/SKILL.md`) first to align requirements and cross-verify `PRD.md` + `TechStack.md`.
 
 ## Rules (Apply to Lead, `advisor`, and `reviewer`)
 
 1. **Inspect before assuming**: Check existing code, types, and docs first; reuse existing modules rather than building new ones. If unavailable after inspection, record the assumption and chosen recommended option in `TASKS.md` and proceed — pause and ask only on irreversible high-risk actions (destructive schema/data migrations, billing/funds, auth/security policy changes, external production writes).
-2. **Scope & simplicity**: Build only what `PRD.md` specifies. Add zero speculative abstraction layers, compatibility shims, v1/v2 legacy paths, dead code, or unrequested extension points (this constraint binds `advisor` and `reviewer` equally). Keep files modular (prefer < 1000 lines), keep comments concise (<= 1 line, only when explaining non-obvious *why*), and sync project `AGENTS.md` if stack or direction changes.
+2. **Scope & simplicity**: Build only what `PRD.md` (and `TechStack.md`, when present) specifies. Add zero speculative abstraction layers, compatibility shims, v1/v2 legacy paths, dead code, or unrequested extension points (this constraint binds `advisor` and `reviewer` equally). Keep files modular (prefer < 1000 lines), keep comments concise (<= 1 line, only when explaining non-obvious *why*), and sync project `AGENTS.md` if stack or direction changes.
 3. **Workspace hygiene**: Work strictly inside the active project root. Never create, modify, or delete files outside it; any temporary scratch file must stay inside the project, stay out of commits, and be deleted before commit.
 4. **Errors & verification**: Never swallow errors with fallback hacks. Fix root causes, add traceable logs on critical paths, and if two systematic debugging rounds still lack a root cause, consult `advisor` or report insufficient information honestly — never claim an unverified fix. Run real checks after every change.
 5. **Style**: Short declarative sentences, concrete verbs and nouns, verified facts only.

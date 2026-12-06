@@ -192,6 +192,55 @@ class CosmosModelsTest(unittest.TestCase):
             self.assertEqual(cm.infer_vendor(rev_auto[0]), "zhipu")
             self.assertEqual(cm.infer_vendor(adv_auto[0]), "google")
 
+    def test_cindy_acp_providers_and_efforts_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self._seed_fake_home(home)
+            toml_path = home / ".cosmos" / "models.toml"
+            toml_path.parent.mkdir(parents=True, exist_ok=True)
+            toml_path.write_text(
+                '\n'.join([
+                    'budget = "highest"',
+                    'use = ["gemini-4-acp-demo", "zcode/GLM-5.4", "codex/gpt-6.2-astra"]',
+                    'fast = "zcode/GLM-5.3-Flash"',
+                    "",
+                    "[cindy.engines]",
+                    '"gemini-4-*" = "acp"',
+                    '"opencode-go/*" = "pi"',
+                    "",
+                    "[cindy.providers]",
+                    '"gemini-4-*" = "acp-plugin:demo:agy"',
+                    "",
+                    "[cindy.efforts]",
+                    '"gemini-4-acp-demo" = ["low", "medium", "high", "xhigh"]',
+                    '"zcode/GLM-5.4" = ["low", "high", "max"]',
+                ])
+                + "\n",
+                encoding="utf-8",
+            )
+
+            cfg = cm.load_user_config(home)
+            cat = cm.discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
+
+            # User [cindy.engines] rule must win over DEFAULT_CINDY_ENGINES
+            self.assertEqual(cm.resolve_cindy_engine("gemini-4-acp-demo", cfg["cindy_engines"]), "acp")
+            self.assertEqual(cat["gemini-4-acp-demo"]["provider"], "acp-plugin:demo:agy")
+            self.assertEqual(cat["gemini-4-acp-demo"]["wire_api"], "cindy-acp")
+
+            # [cindy.efforts] caps highest effort per Cindy runtime (xhigh for demo, max instead of ultra for GLM-5.4)
+            glm_effs = cm.resolve_cindy_efforts("zcode/GLM-5.4", cfg["cindy_efforts"])
+            self.assertEqual(cm.snap_effort(cfg["budget"], 0, glm_effs), "max")
+
+            demo_effs = cm.resolve_cindy_efforts("gemini-4-acp-demo", cfg["cindy_efforts"])
+            demo_eff = cm.snap_effort(cfg["budget"], 0, demo_effs)
+            self.assertEqual(demo_eff, "xhigh")
+
+            t_cindy = cm.format_harness_target("gemini-4-acp-demo", demo_eff, "cindy", "feature", cfg, cat)
+            self.assertEqual(t_cindy["dispatch"], "cindy-orca-worker")
+            self.assertEqual(t_cindy["harness_params"]["agent"], "acp")
+            self.assertEqual(t_cindy["harness_params"]["provider_id"], "acp-plugin:demo:agy")
+            self.assertEqual(t_cindy["harness_params"]["effort"], "xhigh")
+
 
 if __name__ == "__main__":
     unittest.main()

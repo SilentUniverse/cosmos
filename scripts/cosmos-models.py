@@ -225,8 +225,15 @@ def read_magpie_gateway_auth(home: Path) -> tuple[str, dict[str, str]]:
     return base_url, headers
 
 
-def discover_catalog(home: Path, cindy_map: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+def discover_catalog(
+    home: Path,
+    cindy_map: dict[str, str] | None = None,
+    cindy_providers: dict[str, str] | None = None,
+    cindy_efforts: dict[str, list[str]] | None = None,
+) -> dict[str, dict[str, Any]]:
     cindy_rules = cindy_map or DEFAULT_CINDY_ENGINES
+    provider_rules = cindy_providers or {}
+    effort_rules = cindy_efforts or {}
     catalog: dict[str, dict[str, Any]] = {}
 
     hidden_all: set[str] = set()
@@ -263,7 +270,7 @@ def discover_catalog(home: Path, cindy_map: dict[str, str] | None = None) -> dic
             if k == "source":
                 if v not in entry["sources"]:
                     entry["sources"].append(v)
-            elif v is not None and (not entry.get(k) or k in ("wire_api", "efforts", "default_effort")):
+            elif v is not None and (not entry.get(k) or k in ("wire_api", "efforts", "default_effort", "provider")):
                 entry[k] = v
 
     # 1. Magpie desktop models JSON (rich effort metadata)
@@ -326,6 +333,35 @@ def discover_catalog(home: Path, cindy_map: dict[str, str] | None = None) -> dic
     except Exception:
         pass
 
+    # 4. Concrete Cindy plugin/ACP models & explicit effort overrides from [cindy.efforts] / [cindy.providers]
+    for slug, effs in effort_rules.items():
+        if any(ch in slug for ch in "*?["):
+            continue
+        if slug in catalog:
+            catalog[slug]["efforts"] = list(effs)
+            continue
+        prov = resolve_cindy_provider(slug, provider_rules)
+        upsert(
+            slug,
+            provider=prov or "cindy-plugin",
+            efforts=list(effs),
+            wire_api="cindy-acp" if resolve_cindy_engine(slug, cindy_rules) == "acp" else "cindy-native",
+            source="cindy-config",
+        )
+    for slug, prov in provider_rules.items():
+        if any(ch in slug for ch in "*?["):
+            continue
+        if slug in catalog:
+            catalog[slug]["provider"] = prov
+            continue
+        upsert(
+            slug,
+            provider=prov,
+            efforts=resolve_cindy_efforts(slug, effort_rules) or None,
+            wire_api="cindy-acp" if resolve_cindy_engine(slug, cindy_rules) == "acp" else "cindy-native",
+            source="cindy-config",
+        )
+
     return catalog
 
 
@@ -339,6 +375,20 @@ def resolve_cindy_engine(slug: str, cindy_rules: dict[str, str]) -> str:
     if v in ("anthropic", "zhipu"):
         return "claude-code"
     return "pi"
+
+
+def resolve_cindy_provider(slug: str, cindy_providers: dict[str, str]) -> str | None:
+    for pat, prov in cindy_providers.items():
+        if fnmatch.fnmatchcase(slug, pat) or fnmatch.fnmatchcase(slug.lower(), pat.lower()):
+            return prov
+    return None
+
+
+def resolve_cindy_efforts(slug: str, cindy_efforts: dict[str, list[str]]) -> list[str]:
+    for pat, effs in cindy_efforts.items():
+        if fnmatch.fnmatchcase(slug, pat) or fnmatch.fnmatchcase(slug.lower(), pat.lower()):
+            return list(effs)
+    return []
 
 
 def normalize_cindy_agent(
@@ -482,6 +532,27 @@ def load_user_config(home: Path) -> dict[str, Any]:
         cfg = parse_simple_toml(toml_path.read_text(encoding="utf-8"))
     else:
         cfg = {}
+    cindy_sec = cfg.get("cindy", {}) or {}
+    user_engines = dict(cindy_sec.get("engines", {}) or {})
+    merged_engines = dict(user_engines)
+    for k, v in DEFAULT_CINDY_ENGINES.items():
+        merged_engines.setdefault(k, v)
+    cindy_providers = {
+        str(k): str(v).strip()
+        for k, v in (cindy_sec.get("providers", {}) or {}).items()
+        if str(v).strip()
+    }
+    raw_efforts = cindy_sec.get("efforts", {}) or {}
+    cindy_efforts: dict[str, list[str]] = {}
+    for k, v in raw_efforts.items():
+        if isinstance(v, list):
+            vals = [str(x).strip() for x in v if str(x).strip()]
+        elif isinstance(v, str) and v.strip():
+            vals = [x.strip() for x in v.split(",") if x.strip()]
+        else:
+            vals = []
+        if vals:
+            cindy_efforts[str(k)] = vals
     return {
         "budget": str(cfg.get("budget", "highest")),
         "use": [str(x) for x in cfg.get("use", []) if str(x).strip()],
@@ -489,7 +560,9 @@ def load_user_config(home: Path) -> dict[str, Any]:
         "magpie_judge_bridge": bool(cfg.get("magpie_judge_bridge", True)),
         "roles": dict(cfg.get("roles", {}) or {}),
         "role_efforts": {str(k): str(v) for k, v in (cfg.get("role_efforts", {}) or {}).items() if str(v).strip()},
-        "cindy_engines": {**DEFAULT_CINDY_ENGINES, **dict((cfg.get("cindy", {}) or {}).get("engines", {}) or {})},
+        "cindy_engines": merged_engines,
+        "cindy_providers": cindy_providers,
+        "cindy_efforts": cindy_efforts,
         "config_path": str(toml_path),
         "exists": toml_path.is_file(),
     }
@@ -614,8 +687,9 @@ def format_harness_target(
             "fast": fast_val,
             "shared_working_dir": shared_dir,
         }
-        if role_spec.get("provider_id"):
-            params["provider_id"] = str(role_spec["provider_id"])
+        provider_id = role_spec.get("provider_id") or resolve_cindy_provider(slug, cfg.get("cindy_providers", {}))
+        if provider_id:
+            params["provider_id"] = str(provider_id)
         return {
             "slug": slug,
             "vendor": vendor,
@@ -688,6 +762,8 @@ def render_models_toml(
     roles: dict[str, Any] | None = None,
     cindy_engines: dict[str, str] | None = None,
     role_efforts: dict[str, str] | None = None,
+    cindy_providers: dict[str, str] | None = None,
+    cindy_efforts: dict[str, list[str]] | None = None,
 ) -> str:
     lines = [
         "# Cosmos 多模型配置文件（随时编辑生效，所有多模型 Skill 动态读取此文件）",
@@ -744,6 +820,19 @@ def render_models_toml(
     ce = cindy_engines or DEFAULT_CINDY_ENGINES
     for pat, eng in ce.items():
         lines.append(f'"{pat}" = "{eng}"')
+    if cindy_providers:
+        lines.append("")
+        lines.append("# Cindy 插件/ACP 引擎必需的 provider_id 映射（按顺序匹配）：")
+        lines.append("[cindy.providers]")
+        for pat, prov in cindy_providers.items():
+            lines.append(f'"{pat}" = "{prov}"')
+    if cindy_efforts:
+        lines.append("")
+        lines.append("# Cindy 插件/ACP 模型合法 effort 档位（防止 budget = highest 落到模型不支持的档位）：")
+        lines.append("[cindy.efforts]")
+        for pat, effs in cindy_efforts.items():
+            arr = ", ".join(f'"{e}"' for e in effs)
+            lines.append(f'"{pat}" = [{arr}]')
     lines.append("")
     return "\n".join(lines)
 
@@ -866,7 +955,7 @@ def suggest_initial_pool(catalog: dict[str, dict[str, Any]]) -> tuple[list[str],
 
 def cmd_discover(args: argparse.Namespace, home: Path) -> int:
     cfg = load_user_config(home)
-    catalog = discover_catalog(home, cfg["cindy_engines"])
+    catalog = discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
     items = sorted(
         (m for m in catalog.values() if args.include_hidden or not m.get("hidden")),
         key=lambda x: (x["slug"].startswith("auto/"), x["vendor"], x["slug"]),
@@ -886,7 +975,7 @@ def cmd_discover(args: argparse.Namespace, home: Path) -> int:
 def cmd_resolve(args: argparse.Namespace, home: Path) -> int:
     harness = detect_active_harness(args.harness)
     cfg = load_user_config(home)
-    catalog = discover_catalog(home, cfg["cindy_engines"])
+    catalog = discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
     if not cfg["use"]:
         cfg["use"], auto_fast = suggest_initial_pool(catalog)
         if not cfg["fast"]:
@@ -900,7 +989,7 @@ def cmd_resolve(args: argparse.Namespace, home: Path) -> int:
 
     targets = []
     for s in slugs:
-        effs = catalog.get(s, {}).get("efforts", [])
+        effs = resolve_cindy_efforts(s, cfg["cindy_efforts"]) or catalog.get(s, {}).get("efforts", [])
         eff = snap_effort(role_budget, total_delta, effs, prefer_lower=is_fast)
         targets.append(format_harness_target(s, eff, harness, args.role, cfg, catalog))
 
@@ -928,7 +1017,7 @@ def cmd_resolve(args: argparse.Namespace, home: Path) -> int:
 def cmd_status(args: argparse.Namespace, home: Path) -> int:
     harness = detect_active_harness(args.harness)
     cfg = load_user_config(home)
-    catalog = discover_catalog(home, cfg["cindy_engines"])
+    catalog = discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
     effective_use = [match_catalog_slug(x, catalog) for x in cfg["use"]]
     effective_fast = match_catalog_slug(cfg["fast"], catalog) if cfg["fast"] else ""
     if not effective_use:
@@ -958,13 +1047,20 @@ def cmd_status(args: argparse.Namespace, home: Path) -> int:
             {
                 "slug": s,
                 "vendor": infer_vendor(s),
-                "effort": snap_effort(r_budget, r_delta, catalog.get(s, {}).get("efforts", []), prefer_lower=is_fast),
+                "effort": snap_effort(
+                    r_budget,
+                    r_delta,
+                    resolve_cindy_efforts(s, cfg["cindy_efforts"]) or catalog.get(s, {}).get("efforts", []),
+                    prefer_lower=is_fast,
+                ),
                 "cindy_engine": normalize_cindy_agent(
                     get_role_spec(r, cfg).get("agent"),
                     s,
                     cfg["cindy_engines"],
                     catalog.get(s),
                 ),
+                "provider_id": get_role_spec(r, cfg).get("provider_id")
+                or resolve_cindy_provider(s, cfg["cindy_providers"]),
             }
             for s in slugs
         ]
@@ -982,14 +1078,19 @@ def cmd_status(args: argparse.Namespace, home: Path) -> int:
     print(f"Judge bridge:  {'enabled (Magpie 127.0.0.1:3425)' if cfg['magpie_judge_bridge'] else 'disabled (native only)'}")
     print("\nDerived Role Assignments:")
     for r, items in rows.items():
-        desc = ", ".join(f"{x['slug']} (vendor={x['vendor']}, effort={x['effort']}, cindy={x['cindy_engine']})" for x in items)
+        desc = ", ".join(
+            f"{x['slug']} (vendor={x['vendor']}, effort={x['effort']}, cindy={x['cindy_engine']}"
+            + (f", provider={x['provider_id']}" if x.get("provider_id") else "")
+            + ")"
+            for x in items
+        )
         print(f"  {r:<23} -> {desc}")
     return 0
 
 
 def cmd_init_or_set(args: argparse.Namespace, home: Path) -> int:
     cfg = load_user_config(home)
-    catalog = discover_catalog(home, cfg["cindy_engines"])
+    catalog = discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
     def_use, def_fast = suggest_initial_pool(catalog)
 
     budget = args.budget or cfg["budget"] or "highest"
@@ -1038,7 +1139,17 @@ def cmd_init_or_set(args: argparse.Namespace, home: Path) -> int:
 
     toml_path = home / ".cosmos" / "models.toml"
     toml_path.parent.mkdir(parents=True, exist_ok=True)
-    content = render_models_toml(budget, use, fast, bridge, roles, cfg["cindy_engines"], role_efforts)
+    content = render_models_toml(
+        budget,
+        use,
+        fast,
+        bridge,
+        roles,
+        cfg["cindy_engines"],
+        role_efforts,
+        cfg["cindy_providers"],
+        cfg["cindy_efforts"],
+    )
     toml_path.write_text(content, encoding="utf-8")
     print(f"Wrote {toml_path}")
     print(f"  budget = {budget}")
@@ -1050,7 +1161,7 @@ def cmd_init_or_set(args: argparse.Namespace, home: Path) -> int:
 def cmd_judge(args: argparse.Namespace, home: Path) -> int:
     harness = detect_active_harness(args.harness)
     cfg = load_user_config(home)
-    catalog = discover_catalog(home, cfg["cindy_engines"])
+    catalog = discover_catalog(home, cfg["cindy_engines"], cfg["cindy_providers"], cfg["cindy_efforts"])
     if not cfg["use"]:
         cfg["use"], cfg["fast"] = suggest_initial_pool(catalog)
     parent_model = detect_parent_model(home, harness, args.parent_model)

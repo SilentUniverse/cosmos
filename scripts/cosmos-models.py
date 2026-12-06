@@ -24,6 +24,7 @@ from typing import Any
 
 EFFORT_LADDER = ["low", "medium", "high", "xhigh", "max", "ultra"]
 BUDGET_ALIASES = {
+    "highest": "highest",
     "small": "medium",
     "medium": "high",
     "large": "xhigh",
@@ -46,7 +47,10 @@ DEEP_ROLES = {
 }
 FAST_ROLES = {"swarm_workers", "swarm workers", "recall_miners", "eval_dispatcher", "fast"}
 PANEL_ROLES = {"arena_runners", "arena runners", "interrogate_reviewers", "interrogate reviewers"}
-JUDGE_ROLES = {"cross_judge", "arena cross-judge pool", "trail_reviewer", "ablation_judge"}
+ADVISOR_ROLES = {"advisor"}
+REVIEWER_ROLES = {"reviewer"}
+JUDGE_ROLES = {"cross_judge", "arena cross-judge pool", "trail_reviewer", "ablation_judge", "advisor", "reviewer"}
+VALID_CINDY_AGENTS = {"claude-code", "codex", "pi", "acp"}
 
 DEFAULT_CINDY_ENGINES = {
     "codex/*": "codex",
@@ -337,6 +341,22 @@ def resolve_cindy_engine(slug: str, cindy_rules: dict[str, str]) -> str:
     return "pi"
 
 
+def normalize_cindy_agent(
+    raw_agent: str | None,
+    slug: str,
+    cindy_rules: dict[str, str],
+    meta: dict[str, Any] | None = None,
+) -> str:
+    if raw_agent:
+        cand = raw_agent.strip().lower()
+        if cand == "claude":
+            cand = "claude-code"
+        if cand in VALID_CINDY_AGENTS:
+            return cand
+    inferred = (meta or {}).get("cindy_engine") or resolve_cindy_engine(slug, cindy_rules)
+    return inferred if inferred in VALID_CINDY_AGENTS else "pi"
+
+
 def match_catalog_slug(query: str, catalog: dict[str, dict[str, Any]]) -> str:
     q = query.strip()
     if q in ("inherit-parent", "auto") or q in catalog:
@@ -380,15 +400,25 @@ def detect_active_harness(explicit_harness: str) -> str:
 
 
 def snap_effort(budget: str, delta: int, supported: list[str], prefer_lower: bool = False) -> str | None:
-    base = BUDGET_ALIASES.get(budget.lower(), "high")
-    idx = EFFORT_LADDER.index(base) if base in EFFORT_LADDER else 2
+    base = BUDGET_ALIASES.get(budget.lower(), "highest")
+    if base == "highest":
+        if not supported:
+            max_idx = EFFORT_LADDER.index("max")
+            return EFFORT_LADDER[max(0, min(len(EFFORT_LADDER) - 1, max_idx + delta))]
+        valid_indices = sorted(EFFORT_LADDER.index(e) for e in supported if e in EFFORT_LADDER)
+        if not valid_indices:
+            return supported[-1]
+        pos = max(0, min(len(valid_indices) - 1, len(valid_indices) - 1 + delta))
+        return EFFORT_LADDER[valid_indices[pos]]
+
+    idx = EFFORT_LADDER.index(base) if base in EFFORT_LADDER else len(EFFORT_LADDER) - 1
     target_idx = max(0, min(len(EFFORT_LADDER) - 1, idx + delta))
     if not supported:
         return EFFORT_LADDER[target_idx]
     valid_indices = [EFFORT_LADDER.index(e) for e in supported if e in EFFORT_LADDER]
     if not valid_indices:
-        return supported[0]
-    # Nearest supported effort level; break ties lower for fast roles, higher for deep/panel/judge roles
+        return supported[-1]
+    # Nearest supported effort level; break ties lower if requested, higher otherwise
     chosen = min(
         valid_indices,
         key=lambda i: (abs(i - target_idx), i if prefer_lower else -i),
@@ -421,6 +451,31 @@ def detect_parent_model(home: Path, harness: str, explicit_parent: str | None) -
     return "unknown"
 
 
+def lookup_role_entry(mapping: dict[str, Any], role: str) -> Any:
+    if not mapping:
+        return None
+    norm = role.strip().lower()
+    for key in (role, norm, norm.replace(" ", "_"), norm.replace("-", "_"), norm.replace("_", "-")):
+        if key in mapping:
+            return mapping[key]
+    return None
+
+
+def get_role_spec(role: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    raw = lookup_role_entry(cfg.get("roles", {}), role)
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def resolve_role_effort_target(role: str, cfg: dict[str, Any]) -> str:
+    eff = lookup_role_entry(cfg.get("role_efforts", {}), role)
+    if isinstance(eff, str) and eff.strip():
+        return eff.strip()
+    spec = get_role_spec(role, cfg)
+    if isinstance(spec.get("effort"), str) and spec["effort"].strip():
+        return spec["effort"].strip()
+    return str(cfg.get("budget", "highest"))
+
+
 def load_user_config(home: Path) -> dict[str, Any]:
     toml_path = home / ".cosmos" / "models.toml"
     if toml_path.is_file():
@@ -428,11 +483,12 @@ def load_user_config(home: Path) -> dict[str, Any]:
     else:
         cfg = {}
     return {
-        "budget": str(cfg.get("budget", "high")),
+        "budget": str(cfg.get("budget", "highest")),
         "use": [str(x) for x in cfg.get("use", []) if str(x).strip()],
         "fast": str(cfg.get("fast", "")).strip(),
         "magpie_judge_bridge": bool(cfg.get("magpie_judge_bridge", True)),
         "roles": dict(cfg.get("roles", {}) or {}),
+        "role_efforts": {str(k): str(v) for k, v in (cfg.get("role_efforts", {}) or {}).items() if str(v).strip()},
         "cindy_engines": {**DEFAULT_CINDY_ENGINES, **dict((cfg.get("cindy", {}) or {}).get("engines", {}) or {})},
         "config_path": str(toml_path),
         "exists": toml_path.is_file(),
@@ -445,13 +501,16 @@ def derive_role_models(
     catalog: dict[str, dict[str, Any]],
     parent_vendor: str,
 ) -> tuple[list[str], int]:
-    roles_map: dict[str, Any] = cfg["roles"]
     norm = role.strip().lower()
-    override = roles_map.get(role) or roles_map.get(norm) or roles_map.get(norm.replace(" ", "_"))
+    override = lookup_role_entry(cfg["roles"], role)
     use = [match_catalog_slug(x, catalog) for x in cfg["use"]]
     fast = match_catalog_slug(cfg["fast"], catalog) if cfg["fast"] else (use[-1] if use else "inherit-parent")
 
-    if override is not None:
+    if isinstance(override, dict) and override.get("model") is not None:
+        om = override["model"]
+        raw_list = om if isinstance(om, list) else [x.strip() for x in str(om).split(",") if x.strip()]
+        resolved = [match_catalog_slug(str(x), catalog) for x in raw_list]
+    elif override is not None and not isinstance(override, dict):
         raw_list = override if isinstance(override, list) else [x.strip() for x in str(override).split(",") if x.strip()]
         resolved = [match_catalog_slug(str(x), catalog) for x in raw_list]
     elif norm in DEEP_ROLES:
@@ -475,18 +534,35 @@ def derive_role_models(
             if len(picked) == 1:
                 picked.append(picked[0])
             resolved = picked
+    elif norm in ADVISOR_ROLES:
+        rev_spec = lookup_role_entry(cfg["roles"], "reviewer")
+        if isinstance(rev_spec, dict) and rev_spec.get("model"):
+            rev_model = match_catalog_slug(str(rev_spec["model"]), catalog)
+            rev_vendor = infer_vendor(rev_model)
+        elif isinstance(rev_spec, str) and rev_spec.strip():
+            rev_vendor = infer_vendor(match_catalog_slug(rev_spec.strip(), catalog))
+        else:
+            rev_cands = [m for m in use if infer_vendor(m) not in ("inherit", parent_vendor)]
+            rev_vendor = infer_vendor(rev_cands[0]) if rev_cands else ""
+        distinct = [m for m in use if infer_vendor(m) not in ("inherit", parent_vendor, rev_vendor)]
+        fallback = [m for m in use if infer_vendor(m) not in ("inherit", parent_vendor)]
+        if distinct:
+            resolved = [distinct[0]]
+        elif fallback:
+            resolved = [fallback[0]]
+        else:
+            resolved = [use[0] if use else "inherit-parent"]
     elif norm in JUDGE_ROLES:
         candidates = [
             m
             for m in use
             if infer_vendor(m) not in ("inherit", parent_vendor)
         ]
-        resolved = candidates if candidates else ([use[0]] if use else ["inherit-parent"])
+        resolved = candidates[:1] if (norm in REVIEWER_ROLES and candidates) else (candidates if candidates else ([use[0]] if use else ["inherit-parent"]))
     else:
         resolved = [use[0] if use else "inherit-parent"]
 
-    default_delta = -1 if norm in FAST_ROLES else 0
-    return resolved, default_delta
+    return resolved, 0
 
 
 def format_harness_target(
@@ -523,12 +599,30 @@ def format_harness_target(
         }
 
     if harness == "cindy":
+        role_spec = get_role_spec(role, cfg)
+        agent = normalize_cindy_agent(role_spec.get("agent"), slug, cfg["cindy_engines"], meta)
+        label = re.sub(r"[^a-zA-Z0-9_-]+", "_", role.strip().lower()).strip("_")[:32] or "worker"
+        fast_val: bool | str = role_spec["fast"] if "fast" in role_spec else False
+        shared_dir = role.strip().lower() in ("advisor", "reviewer") or is_judge
+        params: dict[str, Any] = {
+            "tool": "create_worker",
+            "role": role,
+            "label": label,
+            "agent": agent,
+            "model": slug,
+            "effort": effort,
+            "fast": fast_val,
+            "shared_working_dir": shared_dir,
+        }
+        if role_spec.get("provider_id"):
+            params["provider_id"] = str(role_spec["provider_id"])
         return {
             "slug": slug,
             "vendor": vendor,
             "effort": effort,
-            "dispatch": "cindy-multi-engine",
-            "harness_params": {"engine": cindy_engine, "model": slug, "effort": effort},
+            "dispatch": "cindy-orca-worker",
+            "harness_params": params,
+            "note": "start_team -> list_workers (reuse matching label) -> list_available_models (confirm provider_id/model if remote) -> create_worker -> send_to_worker (wait for auto-report, never poll)",
         }
 
     if harness == "dsh":
@@ -593,41 +687,59 @@ def render_models_toml(
     magpie_judge_bridge: bool = True,
     roles: dict[str, Any] | None = None,
     cindy_engines: dict[str, str] | None = None,
+    role_efforts: dict[str, str] | None = None,
 ) -> str:
     lines = [
         "# Cosmos 多模型配置文件（随时编辑生效，所有多模型 Skill 动态读取此文件）",
         "# 查看本机 Magpie/Cindy 可用模型池：python3 ~/.cosmos/cosmos-models.py discover",
         "# 查看各角色最终生效路由：        python3 ~/.cosmos/cosmos-models.py status",
         "",
-        f'budget = "{budget}"   # low | medium | high | xhigh | max | ultra（自动对齐各模型真实支持的档位）',
+        f'budget = "{budget}"   # highest（默认：自动选各模型最高合法档位）| low | medium | high | xhigh | max | ultra',
         "",
         "# 你日常主力使用的模型列表（按优先级排序，可写完整 provider/model 或模型简称）：",
         "# 第 1 个默认承担核心编码与架构设计；前 3 个异构厂商自动组成 arena / interrogate 评审面板；",
-        "# 与当前主对话不同厂商的模型自动担任 cross_judge（供 arena / show-me-your-work / no-prose 盲评使用）。",
+        "# 与当前主对话不同厂商的模型自动担任 reviewer / advisor / cross_judge（三方尽量异厂商）。",
         "use = [",
     ]
     for item in use:
         lines.append(f'  "{item}",')
     lines.append("]")
     lines.append("")
-    lines.append("# 轻量高并发模型（用于 /recall 扫历史、/swarm 常规切片、eval 汇总等）：")
+    lines.append("# 轻量/高并发角色默认模型（可通过 [role_efforts] 单独调低 effort，未配则同样默认最高档）：")
     lines.append(f'fast = "{fast}"')
     lines.append("")
     lines.append("# 在单厂商宿主（如独立 Claude Code / AGY）跑只读异厂商盲评时，是否允许通过本机 Magpie 网关调用真异厂商模型：")
     lines.append(f"magpie_judge_bridge = {'true' if magpie_judge_bridge else 'false'}")
     lines.append("")
-    lines.append("# [可选] 按具体角色单独覆盖（不写则全部从 use + fast 自动推导）：")
+    lines.append("# [可选] 按具体角色单独覆盖模型（不写则全部从 use + fast 自动推导）：")
     lines.append("# 可选键：feature, refactoring, bug-fix, perf-issue, hillclimb, judgment,")
-    lines.append("#        arena_runners, cross_judge, interrogate_reviewers, swarm_workers, recall_miners")
+    lines.append("#        advisor, reviewer, arena_runners, cross_judge, interrogate_reviewers, swarm_workers, recall_miners")
     lines.append("[roles]")
+    subtables: list[tuple[str, dict[str, Any]]] = []
     for rk, rv in (roles or {}).items():
-        if isinstance(rv, list):
+        if isinstance(rv, dict):
+            subtables.append((rk, rv))
+        elif isinstance(rv, list):
             arr = ", ".join(f'"{x}"' for x in rv)
             lines.append(f'"{rk}" = [{arr}]')
         else:
             lines.append(f'"{rk}" = "{rv}"')
+    for rk, rv in subtables:
+        lines.append("")
+        lines.append(f"[roles.{rk}]")
+        for sk, sv in rv.items():
+            if isinstance(sv, bool):
+                lines.append(f"{sk} = {'true' if sv else 'false'}")
+            else:
+                lines.append(f'{sk} = "{sv}"')
     lines.append("")
-    lines.append("# Cindy 多引擎自动挂接规则（将 provider/model 映射到 Cindy 的 claude-code | codex | pi 引擎）：")
+    lines.append("# [可选] 按角色单独覆盖 effort（未配置的全部沿用上方全局 budget，默认 highest）：")
+    lines.append('# 示例：advisor = "medium", swarm_workers = "low"')
+    lines.append("[role_efforts]")
+    for rk, rv in (role_efforts or {}).items():
+        lines.append(f'"{rk}" = "{rv}"')
+    lines.append("")
+    lines.append("# Cindy 多引擎自动挂接规则（将 provider/model 映射到 Cindy 的 claude-code | codex | pi | acp 引擎）：")
     lines.append("[cindy.engines]")
     ce = cindy_engines or DEFAULT_CINDY_ENGINES
     for pat, eng in ce.items():
@@ -783,18 +895,19 @@ def cmd_resolve(args: argparse.Namespace, home: Path) -> int:
     parent_vendor = infer_vendor(parent_model)
     slugs, role_delta = derive_role_models(args.role, cfg, catalog, parent_vendor)
     total_delta = role_delta + args.delta
+    role_budget = resolve_role_effort_target(args.role, cfg)
     is_fast = args.role.strip().lower() in FAST_ROLES
 
     targets = []
     for s in slugs:
         effs = catalog.get(s, {}).get("efforts", [])
-        eff = snap_effort(cfg["budget"], total_delta, effs, prefer_lower=is_fast)
+        eff = snap_effort(role_budget, total_delta, effs, prefer_lower=is_fast)
         targets.append(format_harness_target(s, eff, harness, args.role, cfg, catalog))
 
     out = {
         "role": args.role,
         "harness": harness,
-        "budget": cfg["budget"],
+        "budget": role_budget,
         "parent_model": parent_model,
         "parent_vendor": parent_vendor,
         "config_path": cfg["config_path"],
@@ -828,6 +941,8 @@ def cmd_status(args: argparse.Namespace, home: Path) -> int:
     sample_roles = [
         "feature",
         "bug-fix",
+        "advisor",
+        "reviewer",
         "arena_runners",
         "cross_judge",
         "interrogate_reviewers",
@@ -838,12 +953,18 @@ def cmd_status(args: argparse.Namespace, home: Path) -> int:
     for r in sample_roles:
         slugs, r_delta = derive_role_models(r, cfg, catalog, parent_vendor)
         is_fast = r in FAST_ROLES
+        r_budget = resolve_role_effort_target(r, cfg)
         rows[r] = [
             {
                 "slug": s,
                 "vendor": infer_vendor(s),
-                "effort": snap_effort(cfg["budget"], r_delta, catalog.get(s, {}).get("efforts", []), prefer_lower=is_fast),
-                "cindy_engine": catalog.get(s, {}).get("cindy_engine") or resolve_cindy_engine(s, cfg["cindy_engines"]),
+                "effort": snap_effort(r_budget, r_delta, catalog.get(s, {}).get("efforts", []), prefer_lower=is_fast),
+                "cindy_engine": normalize_cindy_agent(
+                    get_role_spec(r, cfg).get("agent"),
+                    s,
+                    cfg["cindy_engines"],
+                    catalog.get(s),
+                ),
             }
             for s in slugs
         ]
@@ -871,7 +992,7 @@ def cmd_init_or_set(args: argparse.Namespace, home: Path) -> int:
     catalog = discover_catalog(home, cfg["cindy_engines"])
     def_use, def_fast = suggest_initial_pool(catalog)
 
-    budget = args.budget or cfg["budget"] or "high"
+    budget = args.budget or cfg["budget"] or "highest"
     if args.use is not None:
         raw_use = [x.strip() for x in args.use.split(",") if x.strip()]
         use = [match_catalog_slug(x, catalog) for x in raw_use]
@@ -902,9 +1023,22 @@ def cmd_init_or_set(args: argparse.Namespace, home: Path) -> int:
         else:
             roles[rk] = match_catalog_slug(rv, catalog)
 
+    role_efforts = dict(cfg["role_efforts"])
+    for item in args.role_effort or []:
+        if "=" not in item:
+            print(f"error: --role-effort expects role=level, got {item!r}", file=sys.stderr)
+            return 2
+        rk, rv = item.split("=", 1)
+        rk = rk.strip()
+        rv = rv.strip()
+        if not rv or rv == "default":
+            role_efforts.pop(rk, None)
+        else:
+            role_efforts[rk] = rv
+
     toml_path = home / ".cosmos" / "models.toml"
     toml_path.parent.mkdir(parents=True, exist_ok=True)
-    content = render_models_toml(budget, use, fast, bridge, roles, cfg["cindy_engines"])
+    content = render_models_toml(budget, use, fast, bridge, roles, cfg["cindy_engines"], role_efforts)
     toml_path.write_text(content, encoding="utf-8")
     print(f"Wrote {toml_path}")
     print(f"  budget = {budget}")
@@ -921,11 +1055,12 @@ def cmd_judge(args: argparse.Namespace, home: Path) -> int:
         cfg["use"], cfg["fast"] = suggest_initial_pool(catalog)
     parent_model = detect_parent_model(home, harness, args.parent_model)
     parent_vendor = infer_vendor(parent_model)
+    target_role = args.role or "cross_judge"
 
     if args.model:
         chosen = match_catalog_slug(args.model, catalog)
     else:
-        judges, _ = derive_role_models("cross_judge", cfg, catalog, parent_vendor)
+        judges, _ = derive_role_models(target_role, cfg, catalog, parent_vendor)
         chosen = judges[0] if judges else "inherit-parent"
 
     if chosen in ("inherit-parent", "auto"):
@@ -933,9 +1068,10 @@ def cmd_judge(args: argparse.Namespace, home: Path) -> int:
         return 1
 
     prompt_text = Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file != "-" else sys.stdin.read()
-    effort = snap_effort(cfg["budget"], 0, catalog.get(chosen, {}).get("efforts", []))
+    role_budget = resolve_role_effort_target(target_role, cfg)
+    effort = snap_effort(role_budget, 0, catalog.get(chosen, {}).get("efforts", []))
     reply = call_magpie_judge(home, chosen, effort, prompt_text, args.system, catalog)
-    print(f"reviewed by {chosen} (vendor={infer_vendor(chosen)}, effort={effort}, via=magpie-gateway)\n")
+    print(f"reviewed by {chosen} (role={target_role}, vendor={infer_vendor(chosen)}, effort={effort}, via=magpie-gateway)\n")
     print(reply)
     return 0
 
@@ -962,15 +1098,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_res.add_argument("--json", action="store_true")
 
     p_set = sub.add_parser("set", help="Create or update ~/.cosmos/models.toml")
-    p_set.add_argument("--budget", choices=["low", "medium", "high", "xhigh", "max", "ultra", "small", "large"])
+    p_set.add_argument("--budget", choices=["highest", "low", "medium", "high", "xhigh", "max", "ultra", "small", "large"])
     p_set.add_argument("--use", help="Comma-separated shortlist of preferred models (full provider/model or short name)")
     p_set.add_argument("--fast", help="Fast/cheap worker model")
     p_set.add_argument("--magpie-judge-bridge", choices=["true", "false"])
     p_set.add_argument("--role", action="append", help="Optional role override key=val (use key=default to clear)")
+    p_set.add_argument("--role-effort", action="append", help="Optional per-role effort override role=level (use role=default to clear)")
 
     p_jdg = sub.add_parser("judge", help="Run a read-only cross-vendor judge call through local Magpie gateway")
     p_jdg.add_argument("--prompt-file", required=True, help="Path to prompt file (or '-' for stdin)")
-    p_jdg.add_argument("--model", default=None, help="Explicit model override (default: first cross_judge != parent_vendor)")
+    p_jdg.add_argument("--role", default="cross_judge", help="Target role (cross_judge, advisor, reviewer)")
+    p_jdg.add_argument("--model", default=None, help="Explicit model override (default: derived from --role and parent_vendor)")
     p_jdg.add_argument("--parent-model", default=None, help="Parent model slug/family to guarantee vendor != parent_vendor")
     p_jdg.add_argument("--harness", default="auto")
     p_jdg.add_argument("--system", default="You are an independent, skeptical cross-vendor reviewer. Judge strictly from the provided artifact and rubric.")

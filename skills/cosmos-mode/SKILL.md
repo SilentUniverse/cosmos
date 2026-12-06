@@ -93,10 +93,11 @@ Supported roles:
 - Playbook code roles: `feature`, `refactoring`, `bug-fix`, `perf-issue`, `hillclimb`
 - Prose & design judgment: `judgment`
 - High-volume / mechanical slices / verification / history mining: `swarm_workers`, `recall_miners`, `eval_dispatcher`
+- Persistent read-only guidance & diff gate (PRD / feature loops): `advisor`, `reviewer`
 - Multi-model panels & cross-vendor review: `arena_runners`, `interrogate_reviewers`, `cross_judge`
 
-**Match effort and dispatch to the job.** Pass `--delta +1` for the subtlest root-cause or architecture work, `0` (default) for standard implementation/panels/judges, or `--delta -1` for routine work; `cosmos-models.py` automatically snaps the target effort to levels supported by that specific model in Magpie/Cindy.
-- In **Cindy**, dispatch workers across the returned `engine` (`codex`, `claude-code`, `pi`) + `model` + `effort`.
+**Match effort and dispatch to the job.** Global `budget` in `~/.cosmos/models.toml` defaults to `"highest"` (every role runs at that model's highest supported effort unless overridden under `[role_efforts]` or `[roles.<role>].effort`). Pass `--delta -1` only when intentionally lowering effort at runtime; `cosmos-models.py` automatically snaps every target to levels supported by that model in Magpie/Cindy.
+- In **Cindy**, throwaway tasks use the engine's native subagent, while persistent workers dispatch via Orca MCP `create_worker` (`agent`: `claude-code` | `codex` | `pi` | `acp` + `model` + `effort` + `fast`) and `send_to_worker` (auto-report, never poll).
 - In **Codex / DSH**, pass the returned `model` and `reasoning_effort` / `effort`.
 - In **single-vendor hosts (standalone Claude Code, ZCode, AGY)**: code-writing subagents use the returned native tier (`opus`/`haiku` or `pro`/`flash`/`inherit`), while read-only `cross_judge` reviews execute via `python3 ~/.cosmos/cosmos-models.py judge --prompt-file <file>` when `dispatch == "magpie-gateway-judge"`.
 - If a host tool rejects a parameter or model, never pass it again: fall back to the next target or `inherit-parent` (omit `model`) and state the fallback in one line.
@@ -113,4 +114,4 @@ Reply in natural Chinese by default (keeping code identifiers, file paths, comma
 
 Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todolist tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
-Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
+Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, PRD drive, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.

@@ -107,6 +107,7 @@ Close calls:
 Playbooks are step lists inside `/cosmos-mode`, not skills, so they have no slash command. Inside `/cosmos-mode`, describing the task picks one, and these phrases name one directly:
 
 - "babysit this pr" or "check on pr 123" runs Babysit. It drives the PR to merge-ready and stops there. It doesn't merge unless the user asks to merge, land, or ship.
+- "implement PRD.md" or "prd-drive" runs PRD drive (serial commits on a feature branch via `TASKS.md` + persistent read-only `advisor` and `reviewer`).
 - "land the stack" runs Shipping.
 - "take over this branch" runs Session pickup.
 - "pause safely" runs Pause safely.

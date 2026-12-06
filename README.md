@@ -79,6 +79,8 @@ python3 ~/.cosmos/cosmos-models.py status           # 看各角色当前解析�
 python3 ~/.cosmos/cosmos-models.py status --harness cindy
 ```
 
+> 完整的 **5 大角色分类与自动推导规则**、**`[roles]` / `[role_efforts]` 精细覆盖**、**Cindy ACP / Provider / Effort 改法**及**命令行一键修改与恢复默认**，见下方 [七、多模型角色路由与自定义改法](#七多模型角色路由与自定义改法)。
+
 ### 3. 日常只需记住 4 个核心入口
 
 1. [`/cosmos-mode`](./skills/cosmos-mode/SKILL.md)：日常研发总入口，说出目标和验收条件即可自动路由对应 Playbook。
@@ -275,7 +277,112 @@ flowchart TD
 
 ---
 
-## 七、六工具共享与防重复机制
+## 七、多模型角色路由与自定义改法
+
+实际路由逻辑由 [`scripts/cosmos-models.py`](./scripts/cosmos-models.py) 在运行时动态解析 `~/.cosmos/models.toml`，并结合本机 Magpie / Cindy 可用模型目录和合法推理档位表自动对齐。
+
+### 1. 5 大角色分类与默认自动推导规则
+
+| 角色类别 | 源码集合 & 包含角色 | 默认选模型规则 | 适用场景 |
+| --- | --- | --- | --- |
+| **深度编码与判断类** | `DEEP_ROLES`：`feature`、`refactoring`、`bug-fix`、`perf-issue`、`hillclimb`、`judgment` | 取 `use[0]`（未配置回退主会话模型） | `/cosmos-mode` 主力开发、重构、排障、性能与收敛任务 |
+| **轻量高并发类** | `FAST_ROLES`：`swarm_workers`、`recall_miners`、`eval_dispatcher`、`fast` | 取 `fast`（未单独写则回退 `use[-1]`） | `/swarm` 大批量并发 Worker、`/recall` 挖掘、`/eval` 调度 |
+| **多模型并行面板类** | `PANEL_ROLES`：`arena_runners`、`interrogate_reviewers` | 从 `use` 自动选最多 **3 个不同厂商**模型（不足 3 厂商再用剩余池补齐，单模型时复制凑对） | `/arena` 多模型背靠背写方案对比、交叉质询 |
+| **异厂商审校 / 裁判类** | `REVIEWER_ROLES` / `JUDGE_ROLES`：`reviewer`、`cross_judge`、`trail_reviewer`、`ablation_judge` | 剥离 `codex/`、`zcode/`、`opencode-go/` 等代理前缀后排除**主会话厂商**；`reviewer` 取第 1 个异厂商模型，`cross_judge` 返回全部异厂商候选（无异厂商时回退 `use[0]`） | `/cosmos-mode` 独立只读审校、`/arena` 与 `/prd` 盲评裁判 |
+| **独立顾问类** | `ADVISOR_ROLES`：`advisor` | **同时排除主会话厂商和 `reviewer` 厂商**（若 `use` 只有 ≤2 个厂商，则回退只排除主会话厂商） | `prd-drive`、`feature` 等常驻只读架构/方案顾问（`use` 含 ≥3 厂商时实现三方异厂商隔离） |
+
+两件高频注意事项：
+
+1. **常规命令不切换模型**：日常主对话以及 [`/pr`](./skills/pr/SKILL.md)、[`/unslop`](./skills/unslop/SKILL.md)、[`/how`](./skills/how/SKILL.md)、[`/why`](./skills/why/SKILL.md)、[`/tdd`](./skills/tdd/SKILL.md) 等直接执行类技能都**留在当前主会话模型**执行，不会自动切换到 `fast`。
+2. **默认全走全局 `budget = "highest"`**：上面所有角色默认使用各自模型在 Magpie / Cindy 中支持的最高推理档位（自动向对应模型的合法档位列表对齐）；`FAST_ROLES` 默认只切模型不降档，如需为某角色省成本或提速，请用 `[role_efforts]` 或 `[roles.<role>].effort` 单独降档。
+
+### 2. 直接编辑 `~/.cosmos/models.toml`（改完即生效，无需重装）
+
+修改个人机器上的 `~/.cosmos/models.toml` 后立即生效，**无需重新运行 `install.sh` / `install.ps1`**，且脚本升级覆盖技能时也会保留你的 `~/.cosmos/models.toml`。
+
+- **模型优先级**：`[roles]` / `[roles.<role>].model` 显式指定 > 上表自动推导（支持 `vendor/model` 完整名或简短名，自动匹配目录）。
+- **推理档位优先级**：`[role_efforts]` > `[roles.<role>].effort` > 全局 `budget`。
+
+完整自定义示例（按需保留你想改的段落即可）：
+
+```toml
+# 1. 全局默认推理档位：highest | low | medium | high | xhigh | max | ultra
+budget = "highest"
+
+# 2. 主力模型池（顺序即优先级；尽量放来自 ≥3 个不同厂商的模型以激活三方隔离）
+use = [
+  "codex/gpt-6.2-astra",
+  "zcode/GLM-5.4",
+  "opencode-go/gemini-4-argon",
+  "opencode-go/deepseek-v4-pro",
+]
+
+# 3. 仅轻量高并发类（swarm_workers / recall_miners / eval_dispatcher / fast）使用的快模型
+fast = "zcode/GLM-5.3-Flash"
+magpie_judge_bridge = true
+
+# 4. [可选] 按角色覆盖模型（支持单模型字符串，或给 arena_runners / cross_judge 写数组）
+[roles]
+reviewer = "zcode/GLM-5.4"
+arena_runners = ["codex/gpt-6.2-astra", "zcode/GLM-5.4", "opencode-go/gemini-4-argon"]
+
+# 5. [可选] 对单个角色精细指定 Cindy 执行引擎、provider_id、model、effort 与 fast
+[roles.advisor]
+agent = "acp"                     # 仅允许 claude-code | codex | pi | acp
+provider_id = "acp-plugin:example"
+model = "opencode-go/gemini-4-argon"
+effort = "medium"
+fast = false
+
+# 6. [可选] 只调整个别角色的推理档位（未写明的继续沿用全局 budget）
+[role_efforts]
+swarm_workers = "low"
+cross_judge = "high"
+
+# 7. [可选] Cindy 引擎按模型前缀路由（用户规则优先于内置默认值）
+[cindy.engines]
+"opencode-go/*" = "acp"
+"zcode/*" = "claude-code"
+
+# 8. [可选] Cindy ACP / 插件模型绑定 provider_id（支持通配符）
+[cindy.providers]
+"opencode-go/gemini-*" = "acp-plugin:example"
+
+# 9. [可选] 显式声明某模型在 Cindy 下的合法 effort 档位（防止 highest 选到运行时不支持的档位）
+[cindy.efforts]
+"opencode-go/gemini-*" = ["low", "medium", "high"]
+```
+
+### 3. 命令行修改、恢复默认与实时验收
+
+如果你不想手改 TOML，也可以通过 [`/setup-cosmos`](./skills/setup-cosmos/SKILL.md) 交互式向导，或直接调用 `cosmos-models.py` 修改与验收：
+
+```bash
+# 查看本机 Magpie / Cindy 自动发现到的所有可用模型及支持的 effort
+python3 ~/.cosmos/cosmos-models.py discover
+
+# 按命令行快速修改（每次只更新你传入的项，其余配置原样保留）
+python3 ~/.cosmos/cosmos-models.py set \
+  --budget high \
+  --fast "zcode/GLM-5.3-Flash" \
+  --role reviewer="zcode/GLM-5.4" \
+  --role-effort swarm_workers=low
+
+# 取消单个角色的覆盖，恢复自动推导（传入 key=default 即可）
+python3 ~/.cosmos/cosmos-models.py set \
+  --role reviewer=default \
+  --role-effort swarm_workers=default
+
+# 实时预览某主模型下全部角色的最终路由（含 vendor、effort、Cindy agent/provider_id）
+python3 ~/.cosmos/cosmos-models.py status --harness cindy --parent-model codex/gpt-6.2-astra
+
+# 单独检查某一个角色（如 advisor / reviewer / swarm_workers）的完整 JSON 调度参数
+python3 ~/.cosmos/cosmos-models.py resolve --role advisor --harness cindy --parent-model codex/gpt-6.2-astra --json
+```
+
+---
+
+## 八、六工具共享与防重复机制
 
 详细工具映射、Cindy Orca 协议与会话日志路径见 [`docs/harnesses.md`](./docs/harnesses.md)：
 
@@ -290,7 +397,7 @@ flowchart TD
 
 ---
 
-## 八、仓内自检与延伸文档
+## 九、仓内自检与延伸文档
 
 修改本仓库自身 skill、脚本或规则后，运行：
 
